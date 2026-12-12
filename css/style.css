@@ -520,7 +520,7 @@ body {
 /* ==================== ĐÀN KALIMBA 17 PHÍM DỄ NHÌN & 6 CHỦ ĐỀ MÀU ==================== */
 .kalimba-deck {
   position: relative;
-  height: clamp(130px, 25dvh, 205px);
+  height: clamp(160px, 29dvh, 230px);
   flex-shrink: 0;
   border-top: 2px solid rgba(255, 255, 255, 0.22);
   box-shadow: inset 0 8px 18px rgba(0, 0, 0, 0.42);
@@ -796,14 +796,23 @@ body {
   100% { transform: translateX(0); }
 }
 
+/* ==================== THANH THỜI GIAN TÁCH RIÊNG PHÍA TRÊN ==================== */
+.timeline-bar {
+  background: rgba(20, 14, 11, 0.96);
+  border-bottom: 1px solid var(--border-subtle);
+  padding: 4px 12px;
+  flex-shrink: 0;
+  z-index: 18;
+}
+
 /* ==================== BẢNG ĐIỀU KHIỂN PHÁT NHẠC ==================== */
 .control-deck {
   background: var(--bg-surface);
-  border-top: 1px solid var(--border-subtle);
-  padding: 7px 12px 9px;
+  border-top: 2px solid rgba(255, 232, 206, 0.14);
+  padding: 9px 12px 11px;
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 8px;
   flex-shrink: 0;
   z-index: 20;
 }
@@ -903,15 +912,15 @@ body {
   align-items: center;
   justify-content: center;
   gap: 4px;
-  height: 39px;
-  min-width: 39px;
-  padding: 0 10px;
-  border-radius: 11px;
+  height: 44px;
+  min-width: 44px;
+  padding: 0 12px;
+  border-radius: 12px;
   border: 1px solid var(--border-subtle);
   background: var(--bg-elevated);
   color: var(--text-primary);
   font-family: inherit;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
   cursor: pointer;
   transition: transform 0.1s, background 0.15s, border-color 0.15s;
@@ -922,9 +931,9 @@ body {
 }
 
 .ctrl-btn.play-primary {
-  width: 52px;
-  height: 44px;
-  border-radius: 14px;
+  width: 58px;
+  height: 48px;
+  border-radius: 15px;
   border: none;
   background: linear-gradient(135deg, #fbbf24 0%, #ea580c 100%);
   color: #1c1004;
@@ -1690,6 +1699,7 @@ body {
 }
 
 .play-focus-mode .top-bar,
+.play-focus-mode .timeline-bar,
 .play-focus-mode .control-deck {
   display: none !important;
 }
@@ -1749,28 +1759,32 @@ body {
     border-radius: 8px;
   }
 
-  /* Đảm bảo mặt đàn luôn thấy trọn vẹn 17 phím và rõ từng số/chữ */
+  .timeline-bar {
+    padding: 2px 10px;
+  }
+
+  /* Đảm bảo mặt đàn luôn to rõ, dễ chạm và thấy trọn vẹn số/chữ */
   .kalimba-deck {
-    height: clamp(78px, 25dvh, 108px);
+    height: clamp(92px, 28dvh, 124px);
   }
   .kalimba-bridge {
     height: 6px;
   }
   .tine-metal {
     margin-top: 2px;
-    padding-bottom: 4px;
-    border-radius: 1px 1px 7px 7px;
-    height: calc((0.68 + var(--tine-len, 0.8) * 0.28) * 94%);
+    padding-bottom: 5px;
+    border-radius: 1px 1px 8px 8px;
+    height: calc((0.70 + var(--tine-len, 0.8) * 0.26) * 95%);
   }
   .tine-metal::before {
     top: 3px;
     height: 3px;
   }
   .tine-num {
-    font-size: clamp(10px, 1.8vw, 13px);
+    font-size: clamp(10.5px, 1.9vw, 13.5px);
   }
   .tine-letter {
-    font-size: clamp(8.5px, 1.3vw, 10px);
+    font-size: clamp(8.5px, 1.35vw, 10.5px);
     margin-top: 1px;
   }
   .kalimba-soundhole {
@@ -1779,10 +1793,10 @@ body {
     bottom: -24px;
   }
 
-  /* Gộp bảng điều khiển cực gọn cho điện thoại xoay ngang */
+  /* Thanh điều khiển 1 hàng ngang duy nhất, nút to dễ bấm hơn */
   .control-deck {
-    padding: 3px 10px 5px;
-    gap: 4px;
+    padding: 5px 10px 6px;
+    gap: 0;
   }
   .timeline-row {
     gap: 8px;
@@ -1792,7 +1806,7 @@ body {
     min-width: 32px;
   }
   .scrubber-wrap {
-    height: 15px;
+    height: 16px;
   }
   .scrubber-input {
     height: 4px;
@@ -1810,7 +1824,7 @@ body {
   }
   .transport-row {
     flex-shrink: 0;
-    gap: 5px;
+    gap: 6px;
   }
   .speed-row {
     flex: 1;
@@ -1826,30 +1840,30 @@ body {
     display: none;
   }
   .speed-presets {
-    gap: 3px;
+    gap: 4px;
   }
   .chip-btn {
-    padding: 4px 6px;
-    font-size: 10px;
+    padding: 6px 8px;
+    font-size: 11px;
   }
   .speed-badge {
     display: none;
   }
   .ctrl-btn {
-    height: 32px;
-    min-width: 32px;
-    padding: 0 7px;
-    font-size: 11px;
-    border-radius: 9px;
-  }
-  .ctrl-btn.play-primary {
-    height: 34px;
-    width: 44px;
+    height: 38px;
+    min-width: 38px;
+    padding: 0 9px;
+    font-size: 12px;
     border-radius: 10px;
   }
+  .ctrl-btn.play-primary {
+    height: 40px;
+    width: 48px;
+    border-radius: 11px;
+  }
   .mini-toggle {
-    height: 28px;
-    padding: 0 7px;
-    font-size: 10.5px;
+    height: 34px;
+    padding: 0 9px;
+    font-size: 11px;
   }
 }

@@ -175,6 +175,18 @@
       </div>
     </header>
 
+    <!-- THANH TIẾN ĐỘ THỜI GIAN ĐẶT RIÊNG PHÍA TRÊN (TRÁNH CHẠM NHẦM KHI BẤM PHÍM ĐÀN) -->
+    <div class="timeline-bar">
+      <div class="timeline-row">
+        <span id="currentTimeLabel" class="time-label">0:00</span>
+        <div class="scrubber-wrap">
+          <div id="loopHighlight" class="loop-highlight"></div>
+          <input id="timelineScrubber" class="scrubber-input" type="range" min="0" max="100" step="0.05" value="0" aria-label="Tua thời gian bài hát" />
+        </div>
+        <span id="totalTimeLabel" class="time-label">0:00</span>
+      </div>
+    </div>
+
     <main class="stage-wrapper">
       <div class="focus-floating-bar">
         <button id="focusPlayPauseBtn" class="float-pill-btn primary" type="button">Tạm dừng</button>
@@ -207,15 +219,6 @@
     </main>
 
     <footer class="control-deck">
-      <div class="timeline-row">
-        <span id="currentTimeLabel" class="time-label">0:00</span>
-        <div class="scrubber-wrap">
-          <div id="loopHighlight" class="loop-highlight"></div>
-          <input id="timelineScrubber" class="scrubber-input" type="range" min="0" max="100" step="0.05" value="0" aria-label="Tua thời gian bài hát" />
-        </div>
-        <span id="totalTimeLabel" class="time-label">0:00</span>
-      </div>
-
       <div class="transport-and-speed">
         <div class="transport-row">
           <div class="transport-group">
