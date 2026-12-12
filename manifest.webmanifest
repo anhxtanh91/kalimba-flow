@@ -1,0 +1,27 @@
+{
+  "name": "Kalimba Flow — Học & Chơi Đàn Kalimba",
+  "short_name": "Kalimba Flow",
+  "description": "Ứng dụng luyện tập đàn Kalimba 17 phím với phím rơi trực quan, điều chỉnh tốc độ, tua ngược, lặp đoạn A-B và nhập tab tự do.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#16110e",
+  "theme_color": "#16110e",
+  "lang": "vi",
+  "categories": ["music", "education", "entertainment"],
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
