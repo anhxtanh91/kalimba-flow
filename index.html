@@ -145,6 +145,16 @@
       </button>
 
       <div class="top-actions">
+        <button id="toggleFocusModeBtn" class="icon-btn accent" title="Chế độ gọn giao diện để nhìn tối đa" aria-label="Gọn giao diện">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="15 3 21 3 21 9"></polyline>
+            <polyline points="9 21 3 21 3 15"></polyline>
+            <line x1="21" y1="3" x2="14" y2="10"></line>
+            <line x1="3" y1="21" x2="10" y2="14"></line>
+          </svg>
+          <span class="btn-label-desktop">Gọn</span>
+        </button>
+
         <button id="openThemeModalBtn" class="icon-btn" title="Chọn màu đàn & sticker phím" aria-label="Chọn màu đàn">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="13.5" cy="6.5" r=".5" fill="currentColor"></circle>
@@ -166,6 +176,11 @@
     </header>
 
     <main class="stage-wrapper">
+      <div class="focus-floating-bar">
+        <button id="focusPlayPauseBtn" class="float-pill-btn primary" type="button">Tạm dừng</button>
+        <button id="focusRewindBtn" class="float-pill-btn" type="button">-3s</button>
+        <button id="exitFocusModeBtn" class="float-pill-btn" type="button">Hiện điều khiển</button>
+      </div>
       <div id="alignStageFrame" class="align-stage-frame">
         <div id="waterfallContainer" class="waterfall-container">
           <canvas id="waterfallCanvas"></canvas>
@@ -201,71 +216,73 @@
         <span id="totalTimeLabel" class="time-label">0:00</span>
       </div>
 
-      <div class="transport-row">
-        <div class="transport-group">
-          <button id="restartBtn" class="ctrl-btn" title="Về đầu bài">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
-              <polygon points="19 20 9 12 19 4 19 20"></polygon>
-              <line x1="5" y1="19" x2="5" y2="5"></line>
-            </svg>
-          </button>
-          <button id="rewindBtn" class="ctrl-btn" title="Quay ngược 3 giây">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
-              <polyline points="1 4 1 10 7 10"></polyline>
-              <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path>
-            </svg>
-            <span>-3s</span>
-          </button>
-        </div>
-
-        <div class="transport-center">
-          <button id="playPauseBtn" class="ctrl-btn play-primary" title="Phát / Tạm dừng" aria-label="Phát hoặc tạm dừng">
-            <svg id="playIcon" width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
-              <polygon points="6 4 20 12 6 20 6 4"></polygon>
-            </svg>
-            <svg id="pauseIcon" width="22" height="22" viewBox="0 0 24 24" fill="currentColor" style="display:none;">
-              <rect x="6" y="4" width="4.5" height="16" rx="1"></rect>
-              <rect x="13.5" y="4" width="4.5" height="16" rx="1"></rect>
-            </svg>
-          </button>
-        </div>
-
-        <div class="transport-group">
-          <button id="forwardBtn" class="ctrl-btn" title="Tua tới 3 giây">
-            <span>+3s</span>
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
-              <polyline points="23 4 23 10 17 10"></polyline>
-              <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
-            </svg>
-          </button>
-          <button id="loopAbBtn" class="ctrl-btn" title="Lặp đoạn A-B">
-            <span id="loopAbLabel">A-B</span>
-          </button>
-        </div>
-      </div>
-
-      <div class="speed-row">
-        <div class="speed-control">
-          <span id="speedBadge" class="speed-badge" title="Tốc độ phát">1.00×</span>
-          <div class="speed-presets">
-            <button class="chip-btn" data-speed="0.5">0.5×</button>
-            <button class="chip-btn" data-speed="0.75">0.75×</button>
-            <button class="chip-btn active" data-speed="1">1×</button>
-            <button class="chip-btn" data-speed="1.25">1.25×</button>
+      <div class="transport-and-speed">
+        <div class="transport-row">
+          <div class="transport-group">
+            <button id="restartBtn" class="ctrl-btn" title="Về đầu bài">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+                <polygon points="19 20 9 12 19 4 19 20"></polygon>
+                <line x1="5" y1="19" x2="5" y2="5"></line>
+              </svg>
+            </button>
+            <button id="rewindBtn" class="ctrl-btn" title="Quay ngược 3 giây">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="1 4 1 10 7 10"></polyline>
+                <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path>
+              </svg>
+              <span>-3s</span>
+            </button>
           </div>
-          <input id="speedSlider" class="speed-slider" type="range" min="0.25" max="1.75" step="0.05" value="1" aria-label="Điều chỉnh tốc độ chi tiết" />
+
+          <div class="transport-center">
+            <button id="playPauseBtn" class="ctrl-btn play-primary" title="Phát / Tạm dừng" aria-label="Phát hoặc tạm dừng">
+              <svg id="playIcon" width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+                <polygon points="6 4 20 12 6 20 6 4"></polygon>
+              </svg>
+              <svg id="pauseIcon" width="22" height="22" viewBox="0 0 24 24" fill="currentColor" style="display:none;">
+                <rect x="6" y="4" width="4.5" height="16" rx="1"></rect>
+                <rect x="13.5" y="4" width="4.5" height="16" rx="1"></rect>
+              </svg>
+            </button>
+          </div>
+
+          <div class="transport-group">
+            <button id="forwardBtn" class="ctrl-btn" title="Tua tới 3 giây">
+              <span>+3s</span>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="23 4 23 10 17 10"></polyline>
+                <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+              </svg>
+            </button>
+            <button id="loopAbBtn" class="ctrl-btn" title="Lặp đoạn A-B">
+              <span id="loopAbLabel">A-B</span>
+            </button>
+          </div>
         </div>
 
-        <div class="quick-toggles">
-          <button id="toggleWaitModeBtn" class="mini-toggle" title="Tạm dừng ở mỗi nốt cho đến khi bạn chạm đúng phím">
-            <span>Chờ chạm</span>
-          </button>
-          <button id="toggleSampleAudioBtn" class="mini-toggle active" title="Bật/tắt âm thanh mẫu khi phím rơi">
-            <span>Âm mẫu</span>
-          </button>
-          <button id="toggleMetronomeBtn" class="mini-toggle" title="Bật/tắt tiếng gõ nhịp đếm">
-            <span>Nhịp</span>
-          </button>
+        <div class="speed-row">
+          <div class="speed-control">
+            <span id="speedBadge" class="speed-badge" title="Tốc độ phát">1.00×</span>
+            <div class="speed-presets">
+              <button class="chip-btn" data-speed="0.5">0.5×</button>
+              <button class="chip-btn" data-speed="0.75">0.75×</button>
+              <button class="chip-btn active" data-speed="1">1×</button>
+              <button class="chip-btn" data-speed="1.25">1.25×</button>
+            </div>
+            <input id="speedSlider" class="speed-slider" type="range" min="0.25" max="1.75" step="0.05" value="1" aria-label="Điều chỉnh tốc độ chi tiết" />
+          </div>
+
+          <div class="quick-toggles">
+            <button id="toggleWaitModeBtn" class="mini-toggle" title="Tạm dừng ở mỗi nốt cho đến khi bạn chạm đúng phím">
+              <span>Chờ chạm</span>
+            </button>
+            <button id="toggleSampleAudioBtn" class="mini-toggle active" title="Bật/tắt âm thanh mẫu khi phím rơi">
+              <span>Âm mẫu</span>
+            </button>
+            <button id="toggleMetronomeBtn" class="mini-toggle" title="Bật/tắt tiếng gõ nhịp đếm">
+              <span>Nhịp</span>
+            </button>
+          </div>
         </div>
       </div>
     </footer>

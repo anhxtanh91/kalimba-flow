@@ -49,13 +49,26 @@ export class WaterfallRenderer {
   }
 
   _getOrbRadius(laneW) {
-    return Math.max(8.5, Math.min(22, laneW * 0.42));
+    const isCompactHeight = this.height > 0 && this.height < 260;
+    const widthCap = isCompactHeight ? laneW * 0.35 : laneW * 0.42;
+    const heightCap = isCompactHeight ? Math.max(10.5, this.height * 0.078) : 21;
+    return Math.max(8.5, Math.min(20, widthCap, heightCap));
+  }
+
+  _getEffectiveLookAhead(hitY) {
+    // Khi màn hình xoay ngang có chiều cao thấp, tự co tầm nhìn thời gian
+    // để giữ khoảng cách dọc giữa các nút tròn luôn thoáng và không chồng lên nhau
+    if (hitY < 280) {
+      const ratio = Math.max(0.48, hitY / 280);
+      return Math.max(1.45, this.lookAheadSec * ratio);
+    }
+    return this.lookAheadSec;
   }
 
   _getHitY() {
     const laneW = this.width / Math.max(1, this.tines.length);
     const targetR = this._getOrbRadius(laneW);
-    return Math.max(40, this.height - targetR - 9);
+    return Math.max(34, this.height - targetR - 7);
   }
 
   triggerHit(tineIndex) {
@@ -113,7 +126,8 @@ export class WaterfallRenderer {
     const numTines = this.tines.length;
     const laneW = w / numTines;
     const hitY = this._getHitY();
-    const pxPerSec = Math.max(40, (hitY - 14) / this.lookAheadSec);
+    const effectiveLookAhead = this._getEffectiveLookAhead(hitY);
+    const pxPerSec = Math.max(65, (hitY - 12) / effectiveLookAhead);
     const orbRadius = this._getOrbRadius(laneW);
 
     // 1. Nền sân khấu tối tương phản cao
@@ -172,7 +186,7 @@ export class WaterfallRenderer {
 
     // 3. Lưới nhịp phách & vùng lặp A-B
     if (song && !freePlay) {
-      this._drawBeatGrid(ctx, song, currentTime, hitY, pxPerSec, w);
+      this._drawBeatGrid(ctx, song, currentTime, hitY, pxPerSec, w, effectiveLookAhead);
       this._drawLoopRegion(ctx, loopA, loopB, currentTime, hitY, pxPerSec, w);
     }
 
@@ -181,7 +195,7 @@ export class WaterfallRenderer {
 
     // 5. Vẽ các NÚT TRÒN RƠI
     if (song && !freePlay) {
-      this._drawRoundNotes(ctx, song, currentTime, hitY, pxPerSec, laneW, orbRadius, waitingTines);
+      this._drawRoundNotes(ctx, song, currentTime, hitY, pxPerSec, laneW, orbRadius, waitingTines, effectiveLookAhead);
     } else if (freePlay) {
       ctx.fillStyle = 'rgba(253, 244, 231, 0.36)';
       ctx.font = '600 13px "Be Vietnam Pro", system-ui, sans-serif';
@@ -281,11 +295,11 @@ export class WaterfallRenderer {
     }
   }
 
-  _drawBeatGrid(ctx, song, currentTime, hitY, pxPerSec, w) {
+  _drawBeatGrid(ctx, song, currentTime, hitY, pxPerSec, w, lookAhead = this.lookAheadSec) {
     const secPerBeat = song.secPerBeat;
     const beatsPerMeasure = song.beatsPerMeasure || 4;
     const startSec = currentTime - 0.3;
-    const endSec = currentTime + this.lookAheadSec + 0.5;
+    const endSec = currentTime + lookAhead + 0.5;
 
     const firstBeat = Math.max(0, Math.floor((startSec - song.leadInSec) / secPerBeat));
     const lastBeat = Math.ceil((endSec - song.leadInSec) / secPerBeat);
@@ -343,9 +357,9 @@ export class WaterfallRenderer {
     }
   }
 
-  _drawRoundNotes(ctx, song, currentTime, hitY, pxPerSec, laneW, orbRadius, waitingTines) {
+  _drawRoundNotes(ctx, song, currentTime, hitY, pxPerSec, laneW, orbRadius, waitingTines, lookAhead = this.lookAheadSec) {
     const visibleMinSec = currentTime - 0.14;
-    const visibleMaxSec = currentTime + this.lookAheadSec + 0.4;
+    const visibleMaxSec = currentTime + lookAhead + 0.4;
 
     const chordMap = new Map();
     const visibleNotes = [];

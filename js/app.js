@@ -121,6 +121,10 @@ const el = {
   currentSongTitle: document.getElementById('currentSongTitle'),
   currentSongMeta: document.getElementById('currentSongMeta'),
   openSongsBtn: document.getElementById('openSongsBtn'),
+  toggleFocusModeBtn: document.getElementById('toggleFocusModeBtn'),
+  exitFocusModeBtn: document.getElementById('exitFocusModeBtn'),
+  focusPlayPauseBtn: document.getElementById('focusPlayPauseBtn'),
+  focusRewindBtn: document.getElementById('focusRewindBtn'),
   openThemeModalBtn: document.getElementById('openThemeModalBtn'),
   openSettingsBtn: document.getElementById('openSettingsBtn'),
 
@@ -730,6 +734,16 @@ function updatePlayButtonUI() {
   const active = state.isPlaying || state.countdownActive;
   el.playIcon.style.display = active ? 'none' : 'block';
   el.pauseIcon.style.display = active ? 'block' : 'none';
+  el.playView.classList.toggle('is-playing', active);
+  if (el.focusPlayPauseBtn) {
+    el.focusPlayPauseBtn.textContent = active ? 'Tạm dừng' : 'Phát';
+  }
+}
+
+function setFocusMode(enabled) {
+  el.playView.classList.toggle('play-focus-mode', enabled);
+  requestAnimationFrame(() => renderer.resize());
+  setTimeout(() => renderer.resize(), 120);
 }
 
 function setPlaybackRate(rate) {
@@ -1140,6 +1154,20 @@ function bindUIEvents() {
   el.openThemeModalBtn.addEventListener('click', () => openModal('themeModal'));
   el.openSettingsBtn.addEventListener('click', () => openModal('settingsModal'));
 
+  el.toggleFocusModeBtn?.addEventListener('click', () => {
+    setFocusMode(true);
+    showToast('Chế độ Gọn — Bấm "Hiện điều khiển" ở góc phải để mở lại');
+  });
+  el.exitFocusModeBtn?.addEventListener('click', () => setFocusMode(false));
+  el.focusPlayPauseBtn?.addEventListener('click', () => {
+    if (state.isPlaying || state.countdownActive) setPlaying(false);
+    else setPlaying(true);
+  });
+  el.focusRewindBtn?.addEventListener('click', () => {
+    cancelCountdown();
+    seekTo(state.currentTime - 3);
+  });
+
   document.querySelectorAll('[data-close-modal]').forEach((btn) => {
     btn.addEventListener('click', () => closeModal(btn.dataset.closeModal));
   });
@@ -1315,6 +1343,10 @@ function bindUIEvents() {
 
   window.addEventListener('resize', () => renderer.resize());
   window.addEventListener('orientationchange', () => setTimeout(() => renderer.resize(), 180));
+  if (typeof ResizeObserver !== 'undefined') {
+    const ro = new ResizeObserver(() => renderer.resize());
+    ro.observe(el.waterfallContainer);
+  }
 }
 
 // ==================== PWA ====================
