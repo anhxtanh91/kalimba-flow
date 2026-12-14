@@ -81,7 +81,9 @@ function getCurrentModel() {
   return getKalimbaModel(state.keyCount);
 }
 
+let savePrefsTimer = null;
 function savePrefs() {
+  clearTimeout(savePrefsTimer);
   try {
     localStorage.setItem(PREFS_KEY, JSON.stringify({
       keyCount: state.keyCount,
@@ -99,6 +101,11 @@ function savePrefs() {
   }
 }
 
+function scheduleSavePrefs() {
+  clearTimeout(savePrefsTimer);
+  savePrefsTimer = setTimeout(savePrefs, 220);
+}
+
 // ==================== DOM ELEMENTS ====================
 const el = {
   homeView: document.getElementById('homeView'),
@@ -112,6 +119,7 @@ const el = {
   menuCurrentThemeDesc: document.getElementById('menuCurrentThemeDesc'),
   menuTabBtn: document.getElementById('menuTabBtn'),
   menuFreePlayBtn: document.getElementById('menuFreePlayBtn'),
+  menuFreePlayDesc: document.getElementById('menuFreePlayDesc'),
   menuSettingsBtn: document.getElementById('menuSettingsBtn'),
   menuCurrentModelDesc: document.getElementById('menuCurrentModelDesc'),
   menuInstallBtn: document.getElementById('menuInstallBtn'),
@@ -201,6 +209,37 @@ const tineElements = [];
 let tineTimers = [];
 let toastTimer = null;
 let countdownTimer = null;
+let rafId = null;
+let needsRender = true;
+let lastDisplayedSec = -1;
+let wakeLockSentinel = null;
+
+function requestRender() {
+  needsRender = true;
+  if (state.view === 'play' && rafId === null) {
+    state.lastFrameTs = performance.now();
+    rafId = requestAnimationFrame(tick);
+  }
+}
+
+async function acquireWakeLock() {
+  if (!('wakeLock' in navigator) || wakeLockSentinel) return;
+  try {
+    wakeLockSentinel = await navigator.wakeLock.request('screen');
+    wakeLockSentinel.addEventListener('release', () => {
+      wakeLockSentinel = null;
+    });
+  } catch {
+    // Trình duyệt không cho phép hoặc tab đang ẩn
+  }
+}
+
+function releaseWakeLock() {
+  if (!wakeLockSentinel) return;
+  const sentinel = wakeLockSentinel;
+  wakeLockSentinel = null;
+  sentinel.release().catch(() => {});
+}
 
 // ==================== TIỆN ÍCH ====================
 function formatTime(sec) {
@@ -208,6 +247,14 @@ function formatTime(sec) {
   const m = Math.floor(safe / 60);
   const s = safe % 60;
   return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+function updateCurrentTimeLabel(sec) {
+  const whole = Math.max(0, Math.floor(sec));
+  if (whole !== lastDisplayedSec) {
+    lastDisplayedSec = whole;
+    el.currentTimeLabel.textContent = formatTime(whole);
+  }
 }
 
 function escapeHtml(str) {
@@ -246,18 +293,33 @@ function closeModal(id) {
   if (modal) modal.classList.remove('open');
 }
 
+function hasOpenModal() {
+  return Boolean(document.querySelector('.modal-backdrop.open'));
+}
+
+function closeAllModals() {
+  document.querySelectorAll('.modal-backdrop.open').forEach((m) => m.classList.remove('open'));
+}
+
 // ==================== CHUYỂN MÀN HÌNH ====================
 function showView(viewName) {
   state.view = viewName;
   if (viewName === 'home') {
     setPlaying(false, { silent: true });
+    if (rafId !== null) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    }
     el.playView.classList.remove('active-view');
     el.homeView.classList.add('active-view');
     updateHomeSummary();
   } else {
     el.homeView.classList.remove('active-view');
     el.playView.classList.add('active-view');
-    requestAnimationFrame(() => renderer.resize());
+    requestAnimationFrame(() => {
+      renderer.resize();
+      requestRender();
+    });
   }
 }
 
@@ -271,6 +333,9 @@ function updateHomeSummary() {
   el.menuCurrentThemeDesc.textContent = `${theme.name} • ${marker.name.split(' ')[0] === 'Thép' ? 'Thép tối' : marker.name}`;
   if (el.menuCurrentModelDesc) {
     el.menuCurrentModelDesc.textContent = `Đàn ${model.keyCount} phím (${model.rangeLabel}) • Căn độ rộng`;
+  }
+  if (el.menuFreePlayDesc) {
+    el.menuFreePlayDesc.textContent = `Gảy trực tiếp ${model.keyCount} phím trên màn hình`;
   }
   if (el.menuSongsDesc) {
     const activeCatCount = new Set(state.songDefs.map((s) => s.category)).size;
@@ -381,8 +446,14 @@ function applyVisualPreferences() {
   renderThemeGrid();
   updateHomeSummary();
 
-  requestAnimationFrame(() => renderer.resize());
-  setTimeout(() => renderer.resize(), 200);
+  requestAnimationFrame(() => {
+    renderer.resize();
+    requestRender();
+  });
+  setTimeout(() => {
+    renderer.resize();
+    requestRender();
+  }, 200);
 }
 
 function buildMiniKalimbaPreview() {
@@ -464,6 +535,7 @@ function activateTine(tineIndex, { playSound = true, fromUser = false, velocity 
   }
 
   renderer.triggerHit(tineIndex);
+  requestRender();
 
   if (fromUser && state.hapticOn && typeof navigator.vibrate === 'function') {
     navigator.vibrate(10);
@@ -490,6 +562,7 @@ function activateTine(tineIndex, { playSound = true, fromUser = false, velocity 
       } else {
         updateWaitPrompt();
       }
+      requestRender();
     }
   }
 }
@@ -575,8 +648,7 @@ function setupWaterfallScrubbing() {
   el.waterfallContainer.addEventListener('pointermove', (e) => {
     if (!dragging || !state.currentSong) return;
     const deltaY = e.clientY - startY;
-    const rect = el.waterfallCanvas.getBoundingClientRect();
-    const pxPerSec = Math.max(40, (rect.height - 28) / state.lookAheadSec);
+    const pxPerSec = renderer.getPxPerSec();
     seekTo(startTime + deltaY / pxPerSec);
     showStageStatus(`Tua thời gian: ${formatTime(state.currentTime)} / ${formatTime(state.currentSong.totalSec)}`);
   });
@@ -620,13 +692,17 @@ function selectSong(songDef, { openPlay = false, autoPlay = false } = {}) {
 
   el.timelineScrubber.max = String(state.currentSong.totalSec.toFixed(2));
   el.timelineScrubber.value = '0';
+  lastDisplayedSec = 0;
   el.currentTimeLabel.textContent = '0:00';
   el.totalTimeLabel.textContent = formatTime(state.currentSong.totalSec);
 
   updateLoopUI();
-  renderSongList();
+  if (el.songsModal.classList.contains('open')) {
+    renderSongList();
+  }
 
   if (openPlay) showView('play');
+  else requestRender();
   if (autoPlay) setPlaying(true);
 }
 
@@ -640,6 +716,7 @@ function enterFreePlay() {
   el.currentSongMeta.textContent = `${model.keyCount} phím (${model.rangeLabel}) • Chạm hoặc lướt phím`;
   closeModal('songsModal');
   showView('play');
+  requestRender();
   showToast(`Đã mở Chơi Tự Do (${model.keyCount} phím)`);
 }
 
@@ -658,18 +735,26 @@ function seekTo(timeSec) {
   state.lastBeatIndex = Math.floor((clamped - state.currentSong.leadInSec) / state.currentSong.secPerBeat);
 
   el.timelineScrubber.value = String(clamped.toFixed(2));
-  el.currentTimeLabel.textContent = formatTime(clamped);
+  updateCurrentTimeLabel(clamped);
+  requestRender();
 }
 
 function cancelCountdown() {
   clearTimeout(countdownTimer);
-  state.countdownActive = false;
-  el.countdownOverlay.classList.remove('visible');
+  if (state.countdownActive) {
+    state.countdownActive = false;
+    el.countdownOverlay.classList.remove('visible');
+    updatePlayButtonUI();
+  } else {
+    el.countdownOverlay.classList.remove('visible');
+  }
 }
 
 function startCountdownThenPlay() {
   cancelCountdown();
   state.countdownActive = true;
+  updatePlayButtonUI();
+  acquireWakeLock();
   let count = 3;
 
   const step = () => {
@@ -691,6 +776,7 @@ function startCountdownThenPlay() {
         state.isPlaying = true;
         state.lastFrameTs = performance.now();
         updatePlayButtonUI();
+        requestRender();
       }, 520);
     }
   };
@@ -722,10 +808,13 @@ function setPlaying(play, { skipCountdown = false, silent = false } = {}) {
     state.isPlaying = true;
     state.lastFrameTs = performance.now();
     updatePlayButtonUI();
+    acquireWakeLock();
+    requestRender();
   } else {
     cancelCountdown();
     state.isPlaying = false;
     updatePlayButtonUI();
+    releaseWakeLock();
     if (!silent) showStageStatus('');
   }
 }
@@ -742,8 +831,14 @@ function updatePlayButtonUI() {
 
 function setFocusMode(enabled) {
   el.playView.classList.toggle('play-focus-mode', enabled);
-  requestAnimationFrame(() => renderer.resize());
-  setTimeout(() => renderer.resize(), 120);
+  requestAnimationFrame(() => {
+    renderer.resize();
+    requestRender();
+  });
+  setTimeout(() => {
+    renderer.resize();
+    requestRender();
+  }, 120);
 }
 
 function setPlaybackRate(rate) {
@@ -760,14 +855,19 @@ function setPlaybackRate(rate) {
 
 function cycleLoopAB() {
   if (!state.currentSong || state.freePlay) return;
+  const total = state.currentSong.totalSec;
 
   if (state.loopA === null) {
-    state.loopA = Math.max(0, state.currentTime);
+    state.loopA = Math.max(0, Math.min(Math.max(0, total - 0.8), state.currentTime));
     showToast(`Đã đặt điểm A (${formatTime(state.loopA)}) — Bấm lần nữa để chọn điểm B`);
   } else if (state.loopB === null) {
+    const minB = Math.min(total, state.loopA + 0.6);
     state.loopB = state.currentTime <= state.loopA + 0.6
-      ? Math.min(state.currentSong.totalSec, state.loopA + 4.0)
-      : state.currentTime;
+      ? Math.min(total, Math.max(minB, state.loopA + 4.0))
+      : Math.min(total, state.currentTime);
+    if (state.loopB - state.loopA < 0.4) {
+      state.loopA = Math.max(0, state.loopB - 2.0);
+    }
     showToast(`Đang lặp đoạn ${formatTime(state.loopA)} → ${formatTime(state.loopB)}`);
     seekTo(state.loopA);
   } else {
@@ -776,6 +876,7 @@ function cycleLoopAB() {
     showToast('Đã tắt lặp đoạn A-B');
   }
   updateLoopUI();
+  requestRender();
 }
 
 function updateLoopUI() {
@@ -807,14 +908,27 @@ function updateLoopUI() {
   }
 }
 
-// ==================== VÒNG LẶP 60FPS ====================
+function findFirstNoteAfter(notes, timeSec) {
+  let lo = 0;
+  let hi = notes.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (notes[mid].startSec <= timeSec) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+// ==================== VÒNG LẶP 60FPS THÔNG MINH (TỰ NGHỈ KHI TĨNH) ====================
 function tick(now) {
-  requestAnimationFrame(tick);
+  rafId = null;
 
   const rawDt = state.lastFrameTs ? Math.min(0.06, (now - state.lastFrameTs) / 1000) : 0.016;
   state.lastFrameTs = now;
 
   if (state.view !== 'play') return;
+
+  needsRender = false;
 
   if (state.isPlaying && state.currentSong && !state.freePlay) {
     const song = state.currentSong;
@@ -829,33 +943,31 @@ function tick(now) {
         waitingTines: state.waitingTines,
         dt: rawDt,
       });
+      rafId = requestAnimationFrame(tick);
       return;
     }
 
     const prevTime = state.currentTime;
     const nextTime = prevTime + rawDt * state.playbackRate;
+    const notes = song.notes;
+    const startIdx = findFirstNoteAfter(notes, state.lastTriggerTime);
 
     if (state.waitMode) {
-      let earliestNoteSec = null;
-      for (const note of song.notes) {
-        if (note.startSec > state.lastTriggerTime && note.startSec <= nextTime) {
-          earliestNoteSec = note.startSec;
-          break;
-        }
-      }
-      if (earliestNoteSec !== null) {
+      const candidate = notes[startIdx];
+      if (candidate && candidate.startSec <= nextTime) {
+        const earliestNoteSec = candidate.startSec;
         state.currentTime = earliestNoteSec;
         state.waitingNoteTime = earliestNoteSec;
         state.waitingTines.clear();
-        for (const note of song.notes) {
-          if (Math.abs(note.startSec - earliestNoteSec) < 0.01) {
-            state.waitingTines.add(note.tineIndex);
-            tineElements[note.tineIndex]?.classList.add('waiting');
-          }
+        for (let i = startIdx; i < notes.length; i++) {
+          const note = notes[i];
+          if (note.startSec - earliestNoteSec >= 0.01) break;
+          state.waitingTines.add(note.tineIndex);
+          tineElements[note.tineIndex]?.classList.add('waiting');
         }
         updateWaitPrompt();
         el.timelineScrubber.value = String(state.currentTime.toFixed(2));
-        el.currentTimeLabel.textContent = formatTime(state.currentTime);
+        updateCurrentTimeLabel(state.currentTime);
         renderer.render({
           song,
           currentTime: state.currentTime,
@@ -865,18 +977,19 @@ function tick(now) {
           waitingTines: state.waitingTines,
           dt: rawDt,
         });
+        rafId = requestAnimationFrame(tick);
         return;
       }
     } else {
-      for (const note of song.notes) {
-        if (note.startSec > state.lastTriggerTime && note.startSec <= nextTime) {
-          activateTine(note.tineIndex, {
-            playSound: state.sampleAudioOn,
-            fromUser: false,
-            velocity: 0.82,
-            duration: note.durationSec / state.playbackRate,
-          });
-        }
+      for (let i = startIdx; i < notes.length; i++) {
+        const note = notes[i];
+        if (note.startSec > nextTime) break;
+        activateTine(note.tineIndex, {
+          playSound: state.sampleAudioOn,
+          fromUser: false,
+          velocity: 0.82,
+          duration: note.durationSec / state.playbackRate,
+        });
       }
       state.lastTriggerTime = nextTime;
     }
@@ -900,7 +1013,7 @@ function tick(now) {
     }
 
     el.timelineScrubber.value = String(state.currentTime.toFixed(2));
-    el.currentTimeLabel.textContent = formatTime(state.currentTime);
+    updateCurrentTimeLabel(state.currentTime);
   }
 
   renderer.render({
@@ -912,6 +1025,10 @@ function tick(now) {
     waitingTines: state.waitingTines,
     dt: rawDt,
   });
+
+  if (state.isPlaying || state.waitingTines.size > 0 || renderer.hasActiveEffects() || needsRender) {
+    rafId = requestAnimationFrame(tick);
+  }
 }
 
 // ==================== THƯ VIỆN BÀI HÁT ====================
@@ -1033,6 +1150,9 @@ function createSongCardElement(songDef) {
       state.songDefs = state.songDefs.filter((s) => s.id !== songDef.id);
       if (state.currentSongDef?.id === songDef.id && state.songDefs.length > 0) {
         selectSong(state.songDefs[0]);
+      }
+      if (state.selectedCategory === 'Của tôi' && !state.songDefs.some((s) => s.category === 'Của tôi')) {
+        state.selectedCategory = 'Tất cả';
       }
       updateHomeSummary();
       renderCategories();
@@ -1285,8 +1405,13 @@ function bindUIEvents() {
 
   el.alignWidthSlider.addEventListener('input', (e) => {
     state.alignWidthPct = Number(e.target.value);
-    applyVisualPreferences();
-    savePrefs();
+    document.documentElement.style.setProperty('--align-width', `${state.alignWidthPct}%`);
+    el.alignWidthLabel.textContent = `${state.alignWidthPct}% — Kéo nhỏ lại nếu đàn thật hẹp hơn màn hình`;
+    requestAnimationFrame(() => {
+      renderer.resize();
+      requestRender();
+    });
+    scheduleSavePrefs();
   });
 
   el.notationSegmented.addEventListener('click', (e) => {
@@ -1312,8 +1437,9 @@ function bindUIEvents() {
 
   el.volumeSlider.addEventListener('input', (e) => {
     state.volumePct = Number(e.target.value);
-    applyVisualPreferences();
-    savePrefs();
+    el.volumePercent.textContent = `${state.volumePct}%`;
+    audio.setVolume(state.volumePct / 100);
+    scheduleSavePrefs();
   });
 
   el.hapticToggle.addEventListener('change', (e) => {
@@ -1322,7 +1448,12 @@ function bindUIEvents() {
   });
 
   window.addEventListener('keydown', (e) => {
-    if (state.view !== 'play' || e.target.matches('input, textarea')) return;
+    if (e.key === 'Escape' && hasOpenModal()) {
+      e.preventDefault();
+      closeAllModals();
+      return;
+    }
+    if (state.view !== 'play' || hasOpenModal() || e.target.matches('input, textarea')) return;
     if (e.key === ' ') {
       e.preventDefault();
       if (state.isPlaying || state.countdownActive) setPlaying(false);
@@ -1331,22 +1462,36 @@ function bindUIEvents() {
     }
     if (e.key === 'ArrowLeft') {
       e.preventDefault();
+      cancelCountdown();
       seekTo(state.currentTime - 2.5);
       return;
     }
     if (e.key === 'ArrowRight') {
       e.preventDefault();
+      cancelCountdown();
       seekTo(state.currentTime + 2.5);
       return;
     }
   });
 
-  window.addEventListener('resize', () => renderer.resize());
-  window.addEventListener('orientationchange', () => setTimeout(() => renderer.resize(), 180));
+  const handleResize = () => {
+    renderer.resize();
+    requestRender();
+  };
+  window.addEventListener('resize', handleResize);
+  window.addEventListener('orientationchange', () => setTimeout(handleResize, 180));
   if (typeof ResizeObserver !== 'undefined') {
-    const ro = new ResizeObserver(() => renderer.resize());
+    const ro = new ResizeObserver(handleResize);
     ro.observe(el.waterfallContainer);
   }
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && (state.isPlaying || state.countdownActive)) {
+      acquireWakeLock();
+    } else if (document.visibilityState === 'hidden') {
+      releaseWakeLock();
+    }
+  });
 }
 
 // ==================== PWA ====================
@@ -1393,8 +1538,6 @@ function init() {
   renderHomeQuickSongs();
   applyVisualPreferences();
   showView('home');
-
-  requestAnimationFrame(tick);
 }
 
 init();

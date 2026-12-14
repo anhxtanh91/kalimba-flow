@@ -18,11 +18,9 @@ function makeTines(specs, { baseOctave = 4, markedIndices = [] } = {}) {
   const markedSet = new Set(markedIndices);
   // Tìm phím dài nhất (thấp nhất) để tính tỷ lệ độ dài mượt
   let minFreq = Infinity;
-  let maxFreq = 0;
   for (const s of specs) {
     const f = NOTE_FREQ_MAP[s.note];
     if (f < minFreq) minFreq = f;
-    if (f > maxFreq) maxFreq = f;
   }
 
   // Vị trí tâm (phím trầm nhất)

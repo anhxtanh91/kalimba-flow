@@ -17,6 +17,7 @@ export class KalimbaAudioEngine {
   ensureContext() {
     if (!this.ctx) {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return null;
       this.ctx = new AudioCtx();
 
       const compressor = this.ctx.createDynamicsCompressor();
@@ -75,8 +76,9 @@ export class KalimbaAudioEngine {
    * Gảy một phím đàn dựa trên thông tin phím (tine object) và tổng số phím hiện tại.
    */
   pluck(tine, totalTines = 17, velocity = 0.85, durationHint = 1.6) {
-    if (!tine || !tine.freq) return;
+    if (!tine || !tine.freq || this.muted || this.volume <= 0.001) return;
     const ctx = this.ensureContext();
+    if (!ctx) return;
     const now = ctx.currentTime;
     const freq = tine.freq;
 
@@ -87,9 +89,10 @@ export class KalimbaAudioEngine {
     const half = Math.max(1, center);
     const panAmount = Math.max(-0.6, Math.min(0.6, ((tine.index - center) / half) * 0.55));
 
+    let panner = null;
     let outputNode;
     if (typeof ctx.createStereoPanner === 'function') {
-      const panner = ctx.createStereoPanner();
+      panner = ctx.createStereoPanner();
       panner.pan.setValueAtTime(panAmount, now);
       panner.connect(this.dryGain);
       panner.connect(this.reverbNode);
@@ -115,6 +118,11 @@ export class KalimbaAudioEngine {
     oscFund.type = 'sine';
     oscFund.frequency.setValueAtTime(freq, now);
     oscFund.connect(voiceGain);
+    oscFund.onended = () => {
+      voiceGain.disconnect();
+      warmthFilter.disconnect();
+      if (panner) panner.disconnect();
+    };
     oscFund.start(now);
     oscFund.stop(now + decayTime + 0.05);
 
@@ -127,6 +135,7 @@ export class KalimbaAudioEngine {
     gain2.gain.exponentialRampToValueAtTime(0.0005, now + Math.min(0.6, decayTime * 0.4));
     osc2.connect(gain2);
     gain2.connect(warmthFilter);
+    osc2.onended = () => gain2.disconnect();
     osc2.start(now);
     osc2.stop(now + 0.65);
 
@@ -139,6 +148,7 @@ export class KalimbaAudioEngine {
     gainMetal.gain.exponentialRampToValueAtTime(0.0004, now + 0.14);
     oscMetal.connect(gainMetal);
     gainMetal.connect(outputNode);
+    oscMetal.onended = () => gainMetal.disconnect();
     oscMetal.start(now);
     oscMetal.stop(now + 0.16);
 
@@ -152,6 +162,7 @@ export class KalimbaAudioEngine {
       gainShimmer.gain.exponentialRampToValueAtTime(0.0003, now + 0.065);
       oscShimmer.connect(gainShimmer);
       gainShimmer.connect(outputNode);
+      oscShimmer.onended = () => gainShimmer.disconnect();
       oscShimmer.start(now);
       oscShimmer.stop(now + 0.08);
     }
@@ -169,13 +180,19 @@ export class KalimbaAudioEngine {
       noise.connect(bp);
       bp.connect(nGain);
       nGain.connect(outputNode);
+      noise.onended = () => {
+        bp.disconnect();
+        nGain.disconnect();
+      };
       noise.start(now);
       noise.stop(now + 0.025);
     }
   }
 
   playMetronomeClick(isAccent = false) {
+    if (this.muted || this.volume <= 0.001) return;
     const ctx = this.ensureContext();
+    if (!ctx) return;
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -189,6 +206,7 @@ export class KalimbaAudioEngine {
 
     osc.connect(gain);
     gain.connect(this.masterGain || ctx.destination);
+    osc.onended = () => gain.disconnect();
     osc.start(now);
     osc.stop(now + 0.06);
   }

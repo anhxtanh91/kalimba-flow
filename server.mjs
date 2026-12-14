@@ -34,12 +34,57 @@ function getLanAddresses() {
 }
 
 const server = http.createServer((req, res) => {
-  const urlPath = (req.url || '/').split('?')[0];
-  const safePath = path.normalize(urlPath).replace(/^(\.\.[/\\])+/, '');
-  let filePath = path.join(__dirname, safePath === '/' || safePath === '\\' ? 'index.html' : safePath);
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    res.writeHead(405, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Method Not Allowed');
+    return;
+  }
 
-  if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
-    filePath = path.join(__dirname, 'index.html');
+  let decodedPath = '/';
+  try {
+    decodedPath = decodeURIComponent((req.url || '/').split('?')[0]);
+  } catch {
+    res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Bad Request');
+    return;
+  }
+
+  const relativePath = decodedPath === '/' ? 'index.html' : decodedPath.replace(/^\/+/, '');
+  const resolvedPath = path.resolve(__dirname, relativePath);
+  const rootPrefix = __dirname.endsWith(path.sep) ? __dirname : __dirname + path.sep;
+
+  if (resolvedPath !== __dirname && !resolvedPath.startsWith(rootPrefix)) {
+    res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Forbidden');
+    return;
+  }
+
+  let filePath = resolvedPath;
+  let stat = null;
+  try {
+    stat = fs.statSync(filePath);
+    if (stat.isDirectory()) {
+      filePath = path.join(filePath, 'index.html');
+      stat = fs.statSync(filePath);
+    }
+  } catch {
+    // Chỉ fallback về index.html cho route SPA không có đuôi file tĩnh
+    if (!path.extname(relativePath)) {
+      filePath = path.join(__dirname, 'index.html');
+      try {
+        stat = fs.statSync(filePath);
+      } catch {
+        stat = null;
+      }
+    } else {
+      stat = null;
+    }
+  }
+
+  if (!stat || !stat.isFile()) {
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Not Found');
+    return;
   }
 
   const ext = path.extname(filePath).toLowerCase();
@@ -47,9 +92,23 @@ const server = http.createServer((req, res) => {
 
   res.writeHead(200, {
     'Content-Type': contentType,
+    'Content-Length': stat.size,
     'Cache-Control': ext === '.html' || ext === '.js' || ext === '.css' ? 'no-cache' : 'public, max-age=86400',
   });
-  fs.createReadStream(filePath).pipe(res);
+
+  if (req.method === 'HEAD') {
+    res.end();
+    return;
+  }
+
+  const stream = fs.createReadStream(filePath);
+  stream.on('error', () => {
+    if (!res.headersSent) {
+      res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
+    }
+    res.end();
+  });
+  stream.pipe(res);
 });
 
 server.listen(PORT, '0.0.0.0', () => {

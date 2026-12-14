@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kalimba-flow-v7';
+const CACHE_NAME = 'kalimba-flow-v10';
 const ASSETS = [
   './',
   './index.html',
@@ -37,13 +37,19 @@ self.addEventListener('fetch', (event) => {
     caches.match(event.request).then((cached) => {
       const networkFetch = fetch(event.request)
         .then((response) => {
-          if (response && response.status === 200) {
+          if (response && response.status === 200 && response.type === 'basic') {
             const clone = response.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
           }
           return response;
         })
-        .catch(() => cached);
+        .catch(() => {
+          if (cached) return cached;
+          if (event.request.mode === 'navigate') {
+            return caches.match('./index.html');
+          }
+          return Response.error();
+        });
       return cached || networkFetch;
     })
   );
