@@ -201,19 +201,19 @@ export class KalimbaAudioEngine {
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(isAccent ? 1180 : 840, now);
-    osc.frequency.exponentialRampToValueAtTime(isAccent ? 620 : 480, now + 0.035);
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(isAccent ? 980 : 720, now);
+    osc.frequency.exponentialRampToValueAtTime(isAccent ? 520 : 410, now + 0.025);
 
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(isAccent ? 0.22 : 0.13, now + 0.002);
-    gain.gain.exponentialRampToValueAtTime(0.0005, now + 0.055);
+    gain.gain.linearRampToValueAtTime(isAccent ? 0.15 : 0.09, now + 0.002);
+    gain.gain.exponentialRampToValueAtTime(0.0005, now + 0.042);
 
     osc.connect(gain);
     gain.connect(this.masterGain || ctx.destination);
     osc.onended = () => gain.disconnect();
     osc.start(now);
-    osc.stop(now + 0.06);
+    osc.stop(now + 0.046);
   }
 
   _createPluckNoiseBuffer() {
