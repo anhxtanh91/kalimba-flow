@@ -18,6 +18,7 @@ import {
 } from './songs.js';
 import { WaterfallRenderer } from './waterfall.js';
 
+const APP_VERSION = 'v1.14';
 const PREFS_KEY = 'kalimba_flow_prefs_v3';
 const audio = new KalimbaAudioEngine();
 
@@ -1523,6 +1524,9 @@ function setupPWA() {
 
 // ==================== KHỞI TẠO ====================
 function init() {
+  const versionBadge = document.getElementById('appVersionBadge');
+  if (versionBadge) versionBadge.textContent = APP_VERSION;
+
   buildKalimbaTines();
   buildMiniKalimbaPreview();
   setupKalimbaPointerEvents();
