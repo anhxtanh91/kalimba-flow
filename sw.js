@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kalimba-flow-v17';
+const CACHE_NAME = 'kalimba-flow-v18';
 const ASSETS = [
   './',
   './index.html',
@@ -33,24 +33,39 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
 
+  const isStaticIcon = url.pathname.endsWith('.png') || url.pathname.endsWith('.ico');
+
+  if (isStaticIcon) {
+    event.respondWith(
+      caches.match(event.request).then((cached) => cached || fetch(event.request).then((response) => {
+        if (response && response.status === 200 && response.type === 'basic') {
+          const clone = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+        }
+        return response;
+      }))
+    );
+    return;
+  }
+
+  // Network-first cho HTML/JS/CSS để luôn nhận bản mới ngay khi tải lại, mất mạng tự lấy từ cache
   event.respondWith(
-    caches.match(event.request).then((cached) => {
-      const networkFetch = fetch(event.request)
-        .then((response) => {
-          if (response && response.status === 200 && response.type === 'basic') {
-            const clone = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
-          }
-          return response;
-        })
-        .catch(() => {
+    fetch(event.request, { cache: 'no-cache' })
+      .then((response) => {
+        if (response && response.status === 200 && response.type === 'basic') {
+          const clone = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+        }
+        return response;
+      })
+      .catch(() =>
+        caches.match(event.request).then((cached) => {
           if (cached) return cached;
           if (event.request.mode === 'navigate') {
             return caches.match('./index.html');
           }
           return Response.error();
-        });
-      return cached || networkFetch;
-    })
+        })
+      )
   );
 });
