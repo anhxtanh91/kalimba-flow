@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kalimba-flow-v24';
+const CACHE_NAME = 'kalimba-flow-v25';
 const ASSETS = [
   './',
   './index.html',
