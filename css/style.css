@@ -642,8 +642,9 @@ body {
   align-items: center;
   justify-content: flex-end;
   padding-bottom: 6px;
-  transition: transform 0.05s ease-out, box-shadow 0.08s ease-out, filter 0.08s;
+  transition: transform 0.05s ease-out, box-shadow 0.08s ease-out;
   transform-origin: top center;
+  will-change: transform;
 }
 
 /* 3 KIỂU ĐÁNH DẤU 5 PHÍM MỐC (5°, 6, 1, 7, 6°) GIỐNG ĐÀN & STICKER THẬT */

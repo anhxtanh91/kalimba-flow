@@ -18,7 +18,7 @@ import {
 } from './songs.js';
 import { WaterfallRenderer } from './waterfall.js';
 
-const APP_VERSION = 'v1.15';
+const APP_VERSION = 'v1.16';
 const PREFS_KEY = 'kalimba_flow_prefs_v3';
 const audio = new KalimbaAudioEngine();
 
@@ -213,6 +213,7 @@ let countdownTimer = null;
 let rafId = null;
 let needsRender = true;
 let lastDisplayedSec = -1;
+let lastScrubberUpdateTs = 0;
 let wakeLockSentinel = null;
 
 function requestRender() {
@@ -543,14 +544,11 @@ function activateTine(tineIndex, { playSound = true, fromUser = false, velocity 
   }
 
   slot.classList.add('active');
-  slot.classList.remove('vibrating');
-  void slot.offsetWidth;
-  slot.classList.add('vibrating');
 
   clearTimeout(tineTimers[tineIndex]);
   tineTimers[tineIndex] = setTimeout(() => {
     slot.classList.remove('active');
-  }, 190);
+  }, 170);
 
   if (fromUser && state.waitMode && state.waitingTines.size > 0) {
     if (state.waitingTines.has(tineIndex)) {
@@ -1013,7 +1011,10 @@ function tick(now) {
       showToast('Hoàn thành bài hát! Bấm Phát để chơi lại');
     }
 
-    el.timelineScrubber.value = String(state.currentTime.toFixed(2));
+    if (now - lastScrubberUpdateTs >= 80) {
+      lastScrubberUpdateTs = now;
+      el.timelineScrubber.value = String(state.currentTime.toFixed(2));
+    }
     updateCurrentTimeLabel(state.currentTime);
   }
 

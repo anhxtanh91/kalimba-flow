@@ -12,6 +12,7 @@ export class KalimbaAudioEngine {
     this.noiseBuffer = null;
     this.volume = 0.85;
     this.muted = false;
+    this.activeVoices = 0;
   }
 
   ensureContext() {
@@ -82,8 +83,10 @@ export class KalimbaAudioEngine {
     const now = ctx.currentTime;
     const freq = tine.freq;
 
+    const busy = this.activeVoices >= 8;
     const pitchFactor = Math.max(0.45, Math.min(1.5, 420 / freq));
-    const decayTime = Math.min(3.1, Math.max(0.75, durationHint * 0.9 + 0.88 * pitchFactor));
+    const maxDecay = busy ? 1.45 : 2.6;
+    const decayTime = Math.min(maxDecay, Math.max(0.55, durationHint * 0.85 + 0.72 * pitchFactor));
 
     const center = (totalTines - 1) / 2;
     const half = Math.max(1, center);
@@ -114,11 +117,13 @@ export class KalimbaAudioEngine {
     voiceGain.gain.exponentialRampToValueAtTime(0.0008, now + decayTime);
     voiceGain.connect(warmthFilter);
 
+    this.activeVoices++;
     const oscFund = ctx.createOscillator();
     oscFund.type = 'sine';
     oscFund.frequency.setValueAtTime(freq, now);
     oscFund.connect(voiceGain);
     oscFund.onended = () => {
+      this.activeVoices = Math.max(0, this.activeVoices - 1);
       voiceGain.disconnect();
       warmthFilter.disconnect();
       if (panner) panner.disconnect();
@@ -132,12 +137,12 @@ export class KalimbaAudioEngine {
     osc2.frequency.setValueAtTime(freq * 2.0, now);
     gain2.gain.setValueAtTime(0.0001, now);
     gain2.gain.linearRampToValueAtTime(0.11 * velocity, now + 0.003);
-    gain2.gain.exponentialRampToValueAtTime(0.0005, now + Math.min(0.6, decayTime * 0.4));
+    gain2.gain.exponentialRampToValueAtTime(0.0005, now + Math.min(0.55, decayTime * 0.4));
     osc2.connect(gain2);
     gain2.connect(warmthFilter);
     osc2.onended = () => gain2.disconnect();
     osc2.start(now);
-    osc2.stop(now + 0.65);
+    osc2.stop(now + 0.6);
 
     const oscMetal = ctx.createOscillator();
     const gainMetal = ctx.createGain();
@@ -152,7 +157,7 @@ export class KalimbaAudioEngine {
     oscMetal.start(now);
     oscMetal.stop(now + 0.16);
 
-    if (freq * 5.4 < 9500) {
+    if (!busy && freq * 5.4 < 9500) {
       const oscShimmer = ctx.createOscillator();
       const gainShimmer = ctx.createGain();
       oscShimmer.type = 'sine';

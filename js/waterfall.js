@@ -29,7 +29,7 @@ function findFirstNoteIndex(notes, minSec) {
 export class WaterfallRenderer {
   constructor(canvas, tines = getKalimbaModel(17).tines) {
     this.canvas = canvas;
-    this.ctx = canvas.getContext('2d');
+    this.ctx = canvas.getContext('2d', { alpha: false });
     this.width = 0;
     this.height = 0;
     this.dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -43,11 +43,16 @@ export class WaterfallRenderer {
     this.laneGlow = new Float32Array(tines.length);
     this.imminent = new Float32Array(tines.length);
 
-    // Cache các gradient tĩnh theo kích thước canvas để tránh cấp phát lại mỗi frame
+    // Cache gradient tĩnh & sprite nút tròn offscreen để vẽ hàng chục nốt sát nhau ở 60fps mượt mà
     this._cachedGradKey = '';
     this._bgGrad = null;
     this._bandGrad = null;
     this._lineGrad = null;
+
+    this._spriteKey = '';
+    this._orbSprites = [];
+    this._orbGlowSprites = [];
+    this._spriteHalfSize = 0;
 
     this.resize();
   }
@@ -59,6 +64,7 @@ export class WaterfallRenderer {
     this.bursts = [];
     this.rings = [];
     this._cachedGradKey = '';
+    this._spriteKey = '';
   }
 
   resize() {
@@ -86,6 +92,7 @@ export class WaterfallRenderer {
     this.canvas.width = pixelW;
     this.canvas.height = pixelH;
     this._cachedGradKey = '';
+    this._spriteKey = '';
     return true;
   }
 
@@ -94,7 +101,10 @@ export class WaterfallRenderer {
   }
 
   setNotationMode(mode) {
-    this.notationMode = mode;
+    if (this.notationMode !== mode) {
+      this.notationMode = mode;
+      this._spriteKey = '';
+    }
   }
 
   hasActiveEffects() {
@@ -120,8 +130,6 @@ export class WaterfallRenderer {
   }
 
   _getEffectiveLookAhead(hitY) {
-    // Khi màn hình xoay ngang có chiều cao thấp, tự co tầm nhìn thời gian
-    // để giữ khoảng cách dọc giữa các nút tròn luôn thoáng và không chồng lên nhau
     if (hitY < 280) {
       const ratio = Math.max(0.48, hitY / 280);
       return Math.max(1.45, this.lookAheadSec * ratio);
@@ -160,6 +168,77 @@ export class WaterfallRenderer {
     this._lineGrad = lineGrad;
   }
 
+  _ensureOrbSprites(orbRadius) {
+    const roundedR = Math.round(orbRadius * 2) / 2;
+    const key = `${roundedR}|${this.dpr}|${this.notationMode}|${this.tines.length}`;
+    if (this._spriteKey === key) return;
+    this._spriteKey = key;
+
+    const pad = 10;
+    const half = Math.ceil(roundedR + pad);
+    const size = half * 2;
+    const pxSize = Math.ceil(size * this.dpr);
+    const fontSize = Math.max(8.5, Math.min(14.5, Math.floor(roundedR * 0.9)));
+    this._spriteHalfSize = half;
+    this._orbSprites = new Array(this.tines.length);
+    this._orbGlowSprites = new Array(this.tines.length);
+
+    for (let i = 0; i < this.tines.length; i++) {
+      const tine = this.tines[i];
+      const col = HAND_COLORS[tine.hand];
+      const label = getTineDisplayLabel(tine, this.notationMode);
+
+      const drawToCanvas = (isGlow) => {
+        const c = document.createElement('canvas');
+        c.width = pxSize;
+        c.height = pxSize;
+        const sctx = c.getContext('2d');
+        sctx.scale(this.dpr, this.dpr);
+
+        if (isGlow) {
+          const halo = sctx.createRadialGradient(half, half, roundedR * 0.65, half, half, roundedR + pad - 1);
+          halo.addColorStop(0, `rgba(${HAND_RGB[tine.hand]}, 0.55)`);
+          halo.addColorStop(1, `rgba(${HAND_RGB[tine.hand]}, 0)`);
+          sctx.fillStyle = halo;
+          sctx.beginPath();
+          sctx.arc(half, half, roundedR + pad - 1, 0, Math.PI * 2);
+          sctx.fill();
+        }
+
+        const orbGrad = sctx.createRadialGradient(
+          half - roundedR * 0.3,
+          half - roundedR * 0.32,
+          roundedR * 0.12,
+          half,
+          half,
+          roundedR
+        );
+        orbGrad.addColorStop(0, col.light);
+        orbGrad.addColorStop(0.55, col.main);
+        orbGrad.addColorStop(1, col.dark);
+
+        sctx.fillStyle = orbGrad;
+        sctx.beginPath();
+        sctx.arc(half, half, roundedR, 0, Math.PI * 2);
+        sctx.fill();
+
+        sctx.lineWidth = isGlow ? 2.4 : 1.7;
+        sctx.strokeStyle = isGlow ? '#ffffff' : 'rgba(255, 255, 255, 0.75)';
+        sctx.stroke();
+
+        sctx.fillStyle = col.text;
+        sctx.font = `800 ${fontSize}px "Be Vietnam Pro", system-ui, sans-serif`;
+        sctx.textAlign = 'center';
+        sctx.textBaseline = 'middle';
+        sctx.fillText(label, half, half + 0.5);
+        return c;
+      };
+
+      this._orbSprites[i] = drawToCanvas(false);
+      this._orbGlowSprites[i] = drawToCanvas(true);
+    }
+  }
+
   triggerHit(tineIndex) {
     if (tineIndex < 0 || tineIndex >= this.tines.length) return;
     this.laneGlow[tineIndex] = 1.0;
@@ -171,16 +250,19 @@ export class WaterfallRenderer {
     const hitY = this._getHitY();
     const orbR = this._getOrbRadius(laneW);
 
-    this.rings.push({
-      x: cx,
-      y: hitY,
-      radius: orbR * 0.85,
-      maxRadius: Math.max(24, orbR * 2.15),
-      life: 1.0,
-      color: color.light,
-    });
+    if (this.rings.length < 12) {
+      this.rings.push({
+        x: cx,
+        y: hitY,
+        radius: orbR * 0.85,
+        maxRadius: Math.max(24, orbR * 2.15),
+        life: 1.0,
+        color: color.light,
+      });
+    }
 
-    for (let i = 0; i < 6; i++) {
+    const burstBudget = Math.min(4, Math.max(0, 28 - this.bursts.length));
+    for (let i = 0; i < burstBudget; i++) {
       const angle = -Math.PI * (0.12 + Math.random() * 0.76);
       const speed = 48 + Math.random() * 95;
       this.bursts.push({
@@ -188,7 +270,7 @@ export class WaterfallRenderer {
         y: hitY,
         vx: Math.cos(angle) * speed,
         vy: Math.sin(angle) * speed,
-        radius: 2 + Math.random() * 2.2,
+        radius: 2 + Math.random() * 2.0,
         life: 1.0,
         color: color.light,
       });
@@ -207,8 +289,7 @@ export class WaterfallRenderer {
     if (this.width === 0 || this.height === 0) return;
 
     const ctx = this.ctx;
-    ctx.save();
-    ctx.scale(this.dpr, this.dpr);
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
 
     const w = this.width;
     const h = this.height;
@@ -220,16 +301,16 @@ export class WaterfallRenderer {
     const orbRadius = this._getOrbRadius(laneW);
 
     this._ensureStaticGradients(ctx, w, h, hitY, orbRadius);
+    this._ensureOrbSprites(orbRadius);
 
     // 1. Nền sân khấu tối tương phản cao
     ctx.fillStyle = this._bgGrad;
     ctx.fillRect(0, 0, w, h);
 
-    // 2. Vẽ N làn gióng dọc
+    // 2. Vẽ N làn gióng dọc (gom path để giảm số lần stroke)
     for (let i = 0; i < numTines; i++) {
       const tine = this.tines[i];
       const x = i * laneW;
-      const cx = (i + 0.5) * laneW;
 
       if (tine.isMarked) {
         ctx.fillStyle = tine.hand === 'center'
@@ -238,37 +319,35 @@ export class WaterfallRenderer {
         ctx.fillRect(x, 0, laneW, h);
       }
 
-      ctx.strokeStyle = tine.hand === 'center'
-        ? 'rgba(250, 204, 21, 0.22)'
-        : 'rgba(255, 236, 214, 0.07)';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(x + 0.5, 0);
-      ctx.lineTo(x + 0.5, h);
-      ctx.stroke();
-
-      // Đường tâm làn dẫn mắt thẳng xuống tâm phím đàn
-      ctx.strokeStyle = tine.isMarked
-        ? 'rgba(255, 240, 210, 0.12)'
-        : 'rgba(255, 236, 214, 0.045)';
-      ctx.lineWidth = 1;
-      ctx.setLineDash([3, 6]);
-      ctx.beginPath();
-      ctx.moveTo(cx, 0);
-      ctx.lineTo(cx, h);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
       if (this.laneGlow[i] > 0.01) {
-        const glowGrad = ctx.createLinearGradient(0, hitY, 0, hitY - h * 0.42);
-        glowGrad.addColorStop(0, `rgba(${HAND_RGB[tine.hand]}, ${(this.laneGlow[i] * 0.4).toFixed(3)})`);
-        glowGrad.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.fillStyle = glowGrad;
-        ctx.fillRect(x + 1, hitY - h * 0.42, laneW - 2, h * 0.42);
-
-        this.laneGlow[i] = Math.max(0, this.laneGlow[i] - dt * 3.0);
+        const g = this.laneGlow[i];
+        const glowH = h * 0.36;
+        ctx.fillStyle = `rgba(${HAND_RGB[tine.hand]}, ${(g * 0.24).toFixed(3)})`;
+        ctx.fillRect(x + 1, hitY - glowH, laneW - 2, glowH);
+        this.laneGlow[i] = Math.max(0, g - dt * 3.4);
       }
     }
+
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(255, 236, 214, 0.07)';
+    ctx.beginPath();
+    for (let i = 0; i < numTines; i++) {
+      const x = i * laneW + 0.5;
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, h);
+    }
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(255, 236, 214, 0.06)';
+    ctx.setLineDash([3, 6]);
+    ctx.beginPath();
+    for (let i = 0; i < numTines; i++) {
+      const cx = (i + 0.5) * laneW;
+      ctx.moveTo(cx, 0);
+      ctx.lineTo(cx, h);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
 
     // 3. Lưới nhịp phách & vùng lặp A-B
     if (song && !freePlay) {
@@ -279,7 +358,7 @@ export class WaterfallRenderer {
     // 4. Vạch kẻ chạm siêu rõ + N vòng tròn đích
     this._drawStrikeZone(ctx, w, hitY, laneW, orbRadius, song, currentTime, freePlay);
 
-    // 5. Vẽ các NÚT TRÒN RƠI
+    // 5. Vẽ các NÚT TRÒN RƠI bằng sprite cache siêu mượt
     if (song && !freePlay) {
       this._drawRoundNotes(ctx, song, currentTime, hitY, pxPerSec, laneW, orbRadius, waitingTines, effectiveLookAhead);
     } else if (freePlay) {
@@ -306,8 +385,6 @@ export class WaterfallRenderer {
     // 7. Vòng sóng & hạt sáng
     this._updateAndDrawRings(ctx, dt);
     this._updateAndDrawBursts(ctx, dt);
-
-    ctx.restore();
   }
 
   _drawStrikeZone(ctx, w, hitY, laneW, orbRadius, song, currentTime, freePlay) {
@@ -315,16 +392,20 @@ export class WaterfallRenderer {
     ctx.fillStyle = this._bandGrad;
     ctx.fillRect(0, hitY - bandH / 2, w, bandH);
 
-    ctx.save();
-    ctx.shadowColor = 'rgba(254, 240, 138, 0.9)';
-    ctx.shadowBlur = 12;
+    // Viền sáng mềm thay cho shadowBlur (mượt hơn gấp nhiều lần trên điện thoại)
+    ctx.strokeStyle = 'rgba(254, 240, 138, 0.28)';
+    ctx.lineWidth = 8;
+    ctx.beginPath();
+    ctx.moveTo(0, hitY);
+    ctx.lineTo(w, hitY);
+    ctx.stroke();
+
     ctx.strokeStyle = this._lineGrad;
     ctx.lineWidth = 3.5;
     ctx.beginPath();
     ctx.moveTo(0, hitY);
     ctx.lineTo(w, hitY);
     ctx.stroke();
-    ctx.restore();
 
     const imminent = this.imminent;
     imminent.fill(0);
@@ -381,21 +462,29 @@ export class WaterfallRenderer {
     const firstBeat = Math.max(0, Math.floor((startSec - song.leadInSec) / secPerBeat));
     const lastBeat = Math.ceil((endSec - song.leadInSec) / secPerBeat);
 
+    ctx.strokeStyle = 'rgba(255, 232, 200, 0.05)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
     for (let b = firstBeat; b <= lastBeat; b++) {
-      const t = song.leadInSec + b * secPerBeat;
-      const y = hitY - (t - currentTime) * pxPerSec;
+      if (b % beatsPerMeasure === 0) continue;
+      const y = hitY - (song.leadInSec + b * secPerBeat - currentTime) * pxPerSec;
       if (y < -4 || y > hitY - 12) continue;
-
-      const isMeasure = b % beatsPerMeasure === 0;
-      ctx.strokeStyle = isMeasure
-        ? 'rgba(255, 232, 200, 0.17)'
-        : 'rgba(255, 232, 200, 0.05)';
-      ctx.lineWidth = isMeasure ? 1.2 : 1;
-      ctx.beginPath();
       ctx.moveTo(0, y);
       ctx.lineTo(w, y);
-      ctx.stroke();
     }
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(255, 232, 200, 0.17)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    for (let b = firstBeat; b <= lastBeat; b++) {
+      if (b % beatsPerMeasure !== 0) continue;
+      const y = hitY - (song.leadInSec + b * secPerBeat - currentTime) * pxPerSec;
+      if (y < -4 || y > hitY - 12) continue;
+      ctx.moveTo(0, y);
+      ctx.lineTo(w, y);
+    }
+    ctx.stroke();
   }
 
   _drawLoopRegion(ctx, loopA, loopB, currentTime, hitY, pxPerSec, w) {
@@ -465,28 +554,22 @@ export class WaterfallRenderer {
       ctx.strokeStyle = 'rgba(254, 240, 138, 0.72)';
       ctx.lineWidth = 2.6;
       ctx.setLineDash([5, 4]);
+      ctx.beginPath();
       for (const grp of chordMap.values()) {
         const cy = hitY - (grp.startSec - currentTime) * pxPerSec;
         if (cy < -orbRadius || cy > hitY + orbRadius) continue;
-        const x1 = (grp.minIdx + 0.5) * laneW;
-        const x2 = (grp.maxIdx + 0.5) * laneW;
-        ctx.beginPath();
-        ctx.moveTo(x1, cy);
-        ctx.lineTo(x2, cy);
-        ctx.stroke();
+        ctx.moveTo((grp.minIdx + 0.5) * laneW, cy);
+        ctx.lineTo((grp.maxIdx + 0.5) * laneW, cy);
       }
+      ctx.stroke();
       ctx.setLineDash([]);
     }
 
-    const fontSize = Math.max(8.5, Math.min(14.5, Math.floor(orbRadius * 0.9)));
-    ctx.font = `800 ${fontSize}px "Be Vietnam Pro", system-ui, sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
+    const half = this._spriteHalfSize;
+    const drawSize = half * 2;
 
     for (let i = 0; i < visibleNotes.length; i++) {
       const note = visibleNotes[i];
-      const tine = this.tines[note.tineIndex];
-      const col = HAND_COLORS[tine.hand];
       const cx = (note.tineIndex + 0.5) * laneW;
       const cy = hitY - (note.startSec - currentTime) * pxPerSec;
 
@@ -506,45 +589,15 @@ export class WaterfallRenderer {
         scale = 1 + (1 - distToHit / 0.28) * 0.1;
       }
 
-      const r = orbRadius * scale;
-      ctx.globalAlpha = alpha;
+      const sprite = (isNearHit || isWaiting)
+        ? this._orbGlowSprites[note.tineIndex]
+        : this._orbSprites[note.tineIndex];
 
-      if (isNearHit || isWaiting) {
-        ctx.shadowColor = col.glow;
-        ctx.shadowBlur = isWaiting ? 20 : 14;
-      }
-
-      const orbGrad = ctx.createRadialGradient(
-        cx - r * 0.3,
-        cy - r * 0.32,
-        r * 0.12,
-        cx,
-        cy,
-        r
-      );
-      orbGrad.addColorStop(0, col.light);
-      orbGrad.addColorStop(0.55, col.main);
-      orbGrad.addColorStop(1, col.dark);
-
-      ctx.fillStyle = orbGrad;
-      ctx.beginPath();
-      ctx.arc(cx, cy, r, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.lineWidth = isNearHit || isWaiting ? 2.4 : 1.7;
-      ctx.strokeStyle = isNearHit || isWaiting ? '#ffffff' : 'rgba(255, 255, 255, 0.75)';
-      ctx.stroke();
-
-      if (isNearHit || isWaiting) {
-        ctx.shadowBlur = 0;
-      }
-
-      const label = getTineDisplayLabel(tine, this.notationMode);
-      ctx.fillStyle = col.text;
-      ctx.fillText(label, cx, cy + 0.5);
+      if (alpha < 0.999) ctx.globalAlpha = alpha;
+      const scaledHalf = half * scale;
+      ctx.drawImage(sprite, cx - scaledHalf, cy - scaledHalf, drawSize * scale, drawSize * scale);
+      if (alpha < 0.999) ctx.globalAlpha = 1;
     }
-
-    ctx.globalAlpha = 1;
   }
 
   _updateAndDrawRings(ctx, dt) {
