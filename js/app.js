@@ -18,7 +18,7 @@ import {
 } from './songs.js';
 import { WaterfallRenderer } from './waterfall.js';
 
-const APP_VERSION = 'v1.26';
+const APP_VERSION = 'v1.27';
 const PREFS_KEY = 'kalimba_flow_prefs_v3';
 const audio = new KalimbaAudioEngine();
 

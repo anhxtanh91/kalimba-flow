@@ -22,6 +22,13 @@ function findFirstNoteIndex(notes, minSec) {
   return lo;
 }
 
+function isMobileViewport() {
+  return (
+    (typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(pointer: coarse)').matches) ||
+    (typeof window !== 'undefined' && window.innerWidth <= 900)
+  );
+}
+
 /**
  * Bộ dựng đồ họa nút tròn rơi 60fps bằng HTML5 Canvas.
  * Tự động thích ứng theo số phím của đàn Kalimba đang chọn (8, 10, 15, 17, 21 phím).
@@ -29,10 +36,11 @@ function findFirstNoteIndex(notes, minSec) {
 export class WaterfallRenderer {
   constructor(canvas, tines = getKalimbaModel(17).tines) {
     this.canvas = canvas;
-    this.ctx = canvas.getContext('2d', { alpha: false });
+    this.ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
     this.width = 0;
     this.height = 0;
-    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.isMobile = isMobileViewport();
+    this.dpr = this._computeDpr();
 
     this.tines = tines;
     this.lookAheadSec = 3.2;
@@ -43,11 +51,13 @@ export class WaterfallRenderer {
     this.laneGlow = new Float32Array(tines.length);
     this.imminent = new Float32Array(tines.length);
 
-    // Cache gradient tĩnh & sprite nút tròn offscreen để vẽ hàng chục nốt sát nhau ở 60fps mượt mà
-    this._cachedGradKey = '';
-    this._bgGrad = null;
-    this._bandGrad = null;
-    this._lineGrad = null;
+    // Tái sử dụng vùng nhớ mỗi frame để tránh GC lag trên điện thoại
+    this._chordMap = new Map();
+    this._visibleNotes = [];
+
+    // Cache toàn bộ nền sân khấu tĩnh (gradient + làn + vạch đích + vòng tròn nghỉ) vào 1 canvas offscreen
+    this._bgCacheKey = '';
+    this._bgCanvas = null;
 
     this._spriteKey = '';
     this._orbSprites = [];
@@ -57,20 +67,26 @@ export class WaterfallRenderer {
     this.resize();
   }
 
+  _computeDpr() {
+    const raw = window.devicePixelRatio || 1;
+    return Math.min(raw, this.isMobile ? 1.25 : 2);
+  }
+
   setTines(tines) {
     this.tines = tines;
     this.laneGlow = new Float32Array(tines.length);
     this.imminent = new Float32Array(tines.length);
     this.bursts = [];
     this.rings = [];
-    this._cachedGradKey = '';
+    this._bgCacheKey = '';
     this._spriteKey = '';
   }
 
   resize() {
     const rect = this.canvas.getBoundingClientRect();
     if (rect.width === 0 || rect.height === 0) return false;
-    const nextDpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.isMobile = isMobileViewport();
+    const nextDpr = this._computeDpr();
     const nextW = rect.width;
     const nextH = rect.height;
     const pixelW = Math.round(nextW * nextDpr);
@@ -91,7 +107,7 @@ export class WaterfallRenderer {
     this.dpr = nextDpr;
     this.canvas.width = pixelW;
     this.canvas.height = pixelH;
-    this._cachedGradKey = '';
+    this._bgCacheKey = '';
     this._spriteKey = '';
     return true;
   }
@@ -143,29 +159,108 @@ export class WaterfallRenderer {
     return Math.max(34, this.height - targetR - 7);
   }
 
-  _ensureStaticGradients(ctx, w, h, hitY, orbRadius) {
-    const bandH = Math.max(22, orbRadius * 1.9);
-    const key = `${w}|${h}|${hitY.toFixed(1)}|${bandH.toFixed(1)}`;
-    if (this._cachedGradKey === key) return;
-    this._cachedGradKey = key;
+  _ensureStaticStageCache(w, h, hitY, laneW, orbRadius) {
+    const numTines = this.tines.length;
+    const key = `${w}|${h}|${this.dpr}|${numTines}|${hitY.toFixed(1)}|${orbRadius.toFixed(1)}`;
+    if (this._bgCacheKey === key && this._bgCanvas) return;
+    this._bgCacheKey = key;
 
-    const bgGrad = ctx.createLinearGradient(0, 0, 0, h);
+    if (!this._bgCanvas) {
+      this._bgCanvas = document.createElement('canvas');
+    }
+    const bgCanvas = this._bgCanvas;
+    bgCanvas.width = Math.round(w * this.dpr);
+    bgCanvas.height = Math.round(h * this.dpr);
+    const bctx = bgCanvas.getContext('2d', { alpha: false });
+    bctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+
+    // 1. Nền sân khấu tối tương phản cao
+    const bgGrad = bctx.createLinearGradient(0, 0, 0, h);
     bgGrad.addColorStop(0, '#0f0b09');
     bgGrad.addColorStop(0.78, '#17110e');
     bgGrad.addColorStop(1, '#221813');
-    this._bgGrad = bgGrad;
+    bctx.fillStyle = bgGrad;
+    bctx.fillRect(0, 0, w, h);
 
-    const bandGrad = ctx.createLinearGradient(0, hitY - bandH / 2, 0, hitY + bandH / 2);
+    // 2. Các làn phím mốc
+    for (let i = 0; i < numTines; i++) {
+      const tine = this.tines[i];
+      if (!tine.isMarked) continue;
+      bctx.fillStyle = tine.hand === 'center'
+        ? 'rgba(250, 204, 21, 0.09)'
+        : 'rgba(255, 244, 228, 0.048)';
+      bctx.fillRect(i * laneW, 0, laneW, h);
+    }
+
+    // 3. Đường chia làn dọc & đường dẫn tâm (chỉ vẽ 1 lần vào cache offscreen!)
+    bctx.lineWidth = 1;
+    bctx.strokeStyle = 'rgba(255, 236, 214, 0.07)';
+    bctx.beginPath();
+    for (let i = 0; i < numTines; i++) {
+      const x = i * laneW + 0.5;
+      bctx.moveTo(x, 0);
+      bctx.lineTo(x, h);
+    }
+    bctx.stroke();
+
+    bctx.strokeStyle = 'rgba(255, 236, 214, 0.06)';
+    bctx.setLineDash([3, 6]);
+    bctx.beginPath();
+    for (let i = 0; i < numTines; i++) {
+      const cx = (i + 0.5) * laneW;
+      bctx.moveTo(cx, 0);
+      bctx.lineTo(cx, h);
+    }
+    bctx.stroke();
+    bctx.setLineDash([]);
+
+    // 4. Dải sáng + vạch kẻ chạm đích tĩnh
+    const bandH = Math.max(22, orbRadius * 1.9);
+    const bandGrad = bctx.createLinearGradient(0, hitY - bandH / 2, 0, hitY + bandH / 2);
     bandGrad.addColorStop(0, 'rgba(250, 204, 21, 0)');
     bandGrad.addColorStop(0.5, 'rgba(250, 204, 21, 0.16)');
     bandGrad.addColorStop(1, 'rgba(250, 204, 21, 0)');
-    this._bandGrad = bandGrad;
+    bctx.fillStyle = bandGrad;
+    bctx.fillRect(0, hitY - bandH / 2, w, bandH);
 
-    const lineGrad = ctx.createLinearGradient(0, 0, w, 0);
+    bctx.strokeStyle = 'rgba(254, 240, 138, 0.28)';
+    bctx.lineWidth = 8;
+    bctx.beginPath();
+    bctx.moveTo(0, hitY);
+    bctx.lineTo(w, hitY);
+    bctx.stroke();
+
+    const lineGrad = bctx.createLinearGradient(0, 0, w, 0);
     lineGrad.addColorStop(0, '#fbbf24');
     lineGrad.addColorStop(0.5, '#ffffff');
     lineGrad.addColorStop(1, '#2dd4bf');
-    this._lineGrad = lineGrad;
+    bctx.strokeStyle = lineGrad;
+    bctx.lineWidth = 3.5;
+    bctx.beginPath();
+    bctx.moveTo(0, hitY);
+    bctx.lineTo(w, hitY);
+    bctx.stroke();
+
+    // 5. N vòng tròn đích ở trạng thái nghỉ (chỉ vẽ 1 lần!)
+    const targetR = Math.max(7, orbRadius * 0.86);
+    for (let i = 0; i < numTines; i++) {
+      const tine = this.tines[i];
+      const cx = (i + 0.5) * laneW;
+      bctx.fillStyle = 'rgba(18, 13, 10, 0.78)';
+      bctx.strokeStyle = tine.isMarked
+        ? 'rgba(254, 240, 138, 0.72)'
+        : 'rgba(255, 240, 224, 0.38)';
+      bctx.lineWidth = tine.isMarked ? 1.8 : 1.3;
+      bctx.beginPath();
+      bctx.arc(cx, hitY, targetR, 0, Math.PI * 2);
+      bctx.fill();
+      bctx.stroke();
+
+      bctx.fillStyle = 'rgba(255, 244, 228, 0.35)';
+      bctx.beginPath();
+      bctx.arc(cx, hitY, 1.8, 0, Math.PI * 2);
+      bctx.fill();
+    }
   }
 
   _ensureOrbSprites(orbRadius) {
@@ -250,7 +345,8 @@ export class WaterfallRenderer {
     const hitY = this._getHitY();
     const orbR = this._getOrbRadius(laneW);
 
-    if (this.rings.length < 12) {
+    const maxRings = this.isMobile ? 6 : 12;
+    if (this.rings.length < maxRings) {
       this.rings.push({
         x: cx,
         y: hitY,
@@ -261,7 +357,9 @@ export class WaterfallRenderer {
       });
     }
 
-    const burstBudget = Math.min(4, Math.max(0, 28 - this.bursts.length));
+    const maxBursts = this.isMobile ? 12 : 28;
+    const perHit = this.isMobile ? 2 : 4;
+    const burstBudget = Math.min(perHit, Math.max(0, maxBursts - this.bursts.length));
     for (let i = 0; i < burstBudget; i++) {
       const angle = -Math.PI * (0.12 + Math.random() * 0.76);
       const speed = 48 + Math.random() * 95;
@@ -300,54 +398,22 @@ export class WaterfallRenderer {
     const pxPerSec = Math.max(65, (hitY - 12) / effectiveLookAhead);
     const orbRadius = this._getOrbRadius(laneW);
 
-    this._ensureStaticGradients(ctx, w, h, hitY, orbRadius);
+    this._ensureStaticStageCache(w, h, hitY, laneW, orbRadius);
     this._ensureOrbSprites(orbRadius);
 
-    // 1. Nền sân khấu tối tương phản cao
-    ctx.fillStyle = this._bgGrad;
-    ctx.fillRect(0, 0, w, h);
+    // 1. Vẽ toàn bộ nền + làn + vạch đích + vòng tròn nghỉ chỉ bằng 1 lệnh drawImage!
+    ctx.drawImage(this._bgCanvas, 0, 0, w, h);
 
-    // 2. Vẽ N làn gióng dọc (gom path để giảm số lần stroke)
+    // 2. Chỉ vẽ vệt sáng dọc ở các làn đang được gảy
     for (let i = 0; i < numTines; i++) {
-      const tine = this.tines[i];
-      const x = i * laneW;
-
-      if (tine.isMarked) {
-        ctx.fillStyle = tine.hand === 'center'
-          ? 'rgba(250, 204, 21, 0.09)'
-          : 'rgba(255, 244, 228, 0.048)';
-        ctx.fillRect(x, 0, laneW, h);
-      }
-
       if (this.laneGlow[i] > 0.01) {
         const g = this.laneGlow[i];
         const glowH = h * 0.36;
-        ctx.fillStyle = `rgba(${HAND_RGB[tine.hand]}, ${(g * 0.24).toFixed(3)})`;
-        ctx.fillRect(x + 1, hitY - glowH, laneW - 2, glowH);
+        ctx.fillStyle = `rgba(${HAND_RGB[this.tines[i].hand]}, ${(g * 0.24).toFixed(3)})`;
+        ctx.fillRect(i * laneW + 1, hitY - glowH, laneW - 2, glowH);
         this.laneGlow[i] = Math.max(0, g - dt * 3.4);
       }
     }
-
-    ctx.lineWidth = 1;
-    ctx.strokeStyle = 'rgba(255, 236, 214, 0.07)';
-    ctx.beginPath();
-    for (let i = 0; i < numTines; i++) {
-      const x = i * laneW + 0.5;
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, h);
-    }
-    ctx.stroke();
-
-    ctx.strokeStyle = 'rgba(255, 236, 214, 0.06)';
-    ctx.setLineDash([3, 6]);
-    ctx.beginPath();
-    for (let i = 0; i < numTines; i++) {
-      const cx = (i + 0.5) * laneW;
-      ctx.moveTo(cx, 0);
-      ctx.lineTo(cx, h);
-    }
-    ctx.stroke();
-    ctx.setLineDash([]);
 
     // 3. Lưới nhịp phách & vùng lặp A-B
     if (song && !freePlay) {
@@ -355,8 +421,8 @@ export class WaterfallRenderer {
       this._drawLoopRegion(ctx, loopA, loopB, currentTime, hitY, pxPerSec, w);
     }
 
-    // 4. Vạch kẻ chạm siêu rõ + N vòng tròn đích
-    this._drawStrikeZone(ctx, w, hitY, laneW, orbRadius, song, currentTime, freePlay);
+    // 4. Chỉ vẽ đè vòng tròn đích cho 1-3 phím sắp chạm / vừa gảy (các phím nghỉ đã có sẵn trong _bgCanvas)
+    this._drawStrikeZone(ctx, hitY, laneW, orbRadius, song, currentTime, freePlay);
 
     // 5. Vẽ các NÚT TRÒN RƠI bằng sprite cache siêu mượt
     if (song && !freePlay) {
@@ -387,26 +453,7 @@ export class WaterfallRenderer {
     this._updateAndDrawBursts(ctx, dt);
   }
 
-  _drawStrikeZone(ctx, w, hitY, laneW, orbRadius, song, currentTime, freePlay) {
-    const bandH = Math.max(22, orbRadius * 1.9);
-    ctx.fillStyle = this._bandGrad;
-    ctx.fillRect(0, hitY - bandH / 2, w, bandH);
-
-    // Viền sáng mềm thay cho shadowBlur (mượt hơn gấp nhiều lần trên điện thoại)
-    ctx.strokeStyle = 'rgba(254, 240, 138, 0.28)';
-    ctx.lineWidth = 8;
-    ctx.beginPath();
-    ctx.moveTo(0, hitY);
-    ctx.lineTo(w, hitY);
-    ctx.stroke();
-
-    ctx.strokeStyle = this._lineGrad;
-    ctx.lineWidth = 3.5;
-    ctx.beginPath();
-    ctx.moveTo(0, hitY);
-    ctx.lineTo(w, hitY);
-    ctx.stroke();
-
+  _drawStrikeZone(ctx, hitY, laneW, orbRadius, song, currentTime, freePlay) {
     const imminent = this.imminent;
     imminent.fill(0);
     if (song && !freePlay) {
@@ -426,27 +473,23 @@ export class WaterfallRenderer {
 
     const targetR = Math.max(7, orbRadius * 0.86);
     for (let i = 0; i < this.tines.length; i++) {
+      const boost = Math.max(imminent[i], this.laneGlow[i]);
+      if (boost <= 0.1) continue;
+
       const tine = this.tines[i];
       const col = HAND_COLORS[tine.hand];
       const cx = (i + 0.5) * laneW;
-      const boost = Math.max(imminent[i], this.laneGlow[i]);
 
-      ctx.fillStyle = boost > 0.1
-        ? `rgba(${HAND_RGB[tine.hand]}, ${(0.22 + boost * 0.35).toFixed(3)})`
-        : 'rgba(18, 13, 10, 0.78)';
-      ctx.strokeStyle = boost > 0.1
-        ? col.light
-        : tine.isMarked
-          ? 'rgba(254, 240, 138, 0.72)'
-          : 'rgba(255, 240, 224, 0.38)';
-      ctx.lineWidth = boost > 0.1 ? 2.4 : tine.isMarked ? 1.8 : 1.3;
+      ctx.fillStyle = `rgba(${HAND_RGB[tine.hand]}, ${(0.22 + boost * 0.35).toFixed(3)})`;
+      ctx.strokeStyle = col.light;
+      ctx.lineWidth = 2.4;
 
       ctx.beginPath();
       ctx.arc(cx, hitY, targetR, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = boost > 0.1 ? '#ffffff' : 'rgba(255, 244, 228, 0.35)';
+      ctx.fillStyle = '#ffffff';
       ctx.beginPath();
       ctx.arc(cx, hitY, 1.8, 0, Math.PI * 2);
       ctx.fill();
@@ -527,8 +570,10 @@ export class WaterfallRenderer {
     const visibleMinSec = currentTime - 0.14;
     const visibleMaxSec = currentTime + lookAhead + 0.4;
 
-    const chordMap = new Map();
-    const visibleNotes = [];
+    const chordMap = this._chordMap;
+    chordMap.clear();
+    const visibleNotes = this._visibleNotes;
+    visibleNotes.length = 0;
     const notes = song.notes;
     const startIdx = findFirstNoteIndex(notes, visibleMinSec);
 

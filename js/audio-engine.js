@@ -13,13 +13,16 @@ export class KalimbaAudioEngine {
     this.volume = 0.85;
     this.muted = false;
     this.activeVoices = 0;
+    this.isMobile =
+      (typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(pointer: coarse)').matches) ||
+      (typeof window !== 'undefined' && window.innerWidth <= 900);
   }
 
   ensureContext() {
     if (!this.ctx) {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return null;
-      this.ctx = new AudioCtx();
+      this.ctx = new AudioCtx({ latencyHint: 'interactive' });
 
       const compressor = this.ctx.createDynamicsCompressor();
       compressor.threshold.setValueAtTime(-14, this.ctx.currentTime);
@@ -32,21 +35,30 @@ export class KalimbaAudioEngine {
       this.masterGain.gain.setValueAtTime(this.muted ? 0 : this.volume, this.ctx.currentTime);
 
       this.dryGain = this.ctx.createGain();
-      this.dryGain.gain.setValueAtTime(0.86, this.ctx.currentTime);
-
-      this.wetGain = this.ctx.createGain();
-      this.wetGain.gain.setValueAtTime(0.24, this.ctx.currentTime);
-
-      this.reverbNode = this.ctx.createConvolver();
-      this.reverbNode.buffer = this._createWarmImpulseResponse(1.4, 2.8);
-
+      this.dryGain.gain.setValueAtTime(0.88, this.ctx.currentTime);
       this.dryGain.connect(compressor);
-      this.reverbNode.connect(this.wetGain);
-      this.wetGain.connect(compressor);
+
+      if (this.isMobile) {
+        // Trên di động: dùng DelayNode siêu nhẹ thay cho ConvolverNode FFT nặng CPU
+        const delay = this.ctx.createDelay(0.25);
+        delay.delayTime.setValueAtTime(0.085, this.ctx.currentTime);
+        this.wetGain = this.ctx.createGain();
+        this.wetGain.gain.setValueAtTime(0.15, this.ctx.currentTime);
+        delay.connect(this.wetGain);
+        this.wetGain.connect(compressor);
+        this.reverbNode = delay;
+      } else {
+        this.wetGain = this.ctx.createGain();
+        this.wetGain.gain.setValueAtTime(0.24, this.ctx.currentTime);
+        this.reverbNode = this.ctx.createConvolver();
+        this.reverbNode.buffer = this._createWarmImpulseResponse(1.4, 2.8);
+        this.reverbNode.connect(this.wetGain);
+        this.wetGain.connect(compressor);
+        this.noiseBuffer = this._createPluckNoiseBuffer();
+      }
+
       compressor.connect(this.masterGain);
       this.masterGain.connect(this.ctx.destination);
-
-      this.noiseBuffer = this._createPluckNoiseBuffer();
     }
 
     if (this.ctx.state === 'suspended') {
@@ -83,10 +95,48 @@ export class KalimbaAudioEngine {
     const now = ctx.currentTime;
     const freq = tine.freq;
 
-    const busy = this.activeVoices >= 8;
+    const busy = this.activeVoices >= (this.isMobile ? 6 : 8);
     const pitchFactor = Math.max(0.45, Math.min(1.5, 420 / freq));
-    const maxDecay = busy ? 1.45 : 2.6;
-    const decayTime = Math.min(maxDecay, Math.max(0.55, durationHint * 0.85 + 0.72 * pitchFactor));
+    const maxDecay = busy ? 1.2 : (this.isMobile ? 1.85 : 2.6);
+    const decayTime = Math.min(maxDecay, Math.max(0.5, durationHint * 0.85 + 0.68 * pitchFactor));
+
+    if (this.isMobile) {
+      // Nhánh siêu nhẹ cho di động: chỉ 5 WebAudio node mỗi lần gảy (giảm ~70% tải CPU âm thanh)
+      const voiceGain = ctx.createGain();
+      voiceGain.gain.setValueAtTime(0.0001, now);
+      voiceGain.gain.linearRampToValueAtTime(0.42 * velocity, now + 0.004);
+      voiceGain.gain.exponentialRampToValueAtTime(0.0008, now + decayTime);
+      voiceGain.connect(this.dryGain);
+      if (this.reverbNode) voiceGain.connect(this.reverbNode);
+
+      this.activeVoices++;
+      const oscFund = ctx.createOscillator();
+      oscFund.type = 'sine';
+      oscFund.frequency.setValueAtTime(freq, now);
+      oscFund.connect(voiceGain);
+      oscFund.onended = () => {
+        this.activeVoices = Math.max(0, this.activeVoices - 1);
+        voiceGain.disconnect();
+      };
+      oscFund.start(now);
+      oscFund.stop(now + decayTime + 0.04);
+
+      if (!busy) {
+        const osc2 = ctx.createOscillator();
+        const gain2 = ctx.createGain();
+        osc2.type = 'triangle';
+        osc2.frequency.setValueAtTime(freq * 2.0, now);
+        gain2.gain.setValueAtTime(0.0001, now);
+        gain2.gain.linearRampToValueAtTime(0.1 * velocity, now + 0.003);
+        gain2.gain.exponentialRampToValueAtTime(0.0005, now + Math.min(0.42, decayTime * 0.35));
+        osc2.connect(gain2);
+        gain2.connect(this.dryGain);
+        osc2.onended = () => gain2.disconnect();
+        osc2.start(now);
+        osc2.stop(now + 0.45);
+      }
+      return;
+    }
 
     const center = (totalTines - 1) / 2;
     const half = Math.max(1, center);

@@ -444,8 +444,7 @@ body {
   border-radius: 999px;
   font-size: 10px;
   font-weight: 600;
-  background: rgba(15, 11, 9, 0.78);
-  backdrop-filter: blur(6px);
+  background: rgba(15, 11, 9, 0.9);
   border: 1px solid rgba(255, 232, 206, 0.14);
   color: var(--text-secondary);
 }
@@ -642,7 +641,7 @@ body {
   align-items: center;
   justify-content: flex-end;
   padding-bottom: 6px;
-  transition: transform 0.05s ease-out, box-shadow 0.08s ease-out;
+  transition: transform 0.05s ease-out;
   transform-origin: top center;
   will-change: transform;
 }
@@ -757,7 +756,6 @@ body {
 /* Khi phím sáng lên lúc nốt tròn chạm vạch */
 .tine-slot.active .tine-metal {
   transform: scaleY(0.97) translateY(3px);
-  filter: brightness(1.18);
 }
 
 .tine-slot.hand-left.active .tine-metal {
@@ -776,13 +774,13 @@ body {
 }
 
 .tine-slot.waiting .tine-metal {
-  box-shadow: 0 0 0 2.5px #ffffff, 0 0 20px var(--gold);
+  box-shadow: 0 0 0 2.5px #ffffff, 0 0 14px var(--gold);
   animation: tineWaitPulse 0.65s ease-in-out infinite alternate;
 }
 
 @keyframes tineWaitPulse {
-  from { filter: brightness(1.05); }
-  to { filter: brightness(1.36); }
+  from { opacity: 0.82; }
+  to { opacity: 1; }
 }
 
 .tine-slot.vibrating .tine-metal {
@@ -1890,3 +1888,38 @@ body {
   border-radius: 999px;
   border: 1px solid var(--border-subtle);
 }
+
+/* Tối ưu GPU riêng cho di động: bỏ blur/shadow nặng để giữ 60fps mượt khi nốt rơi dày */
+.waterfall-stage,
+.kalimba-deck {
+  contain: layout style paint;
+}
+
+@media (pointer: coarse), (max-width: 900px) {
+  .modal-backdrop,
+  .countdown-overlay {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+
+  .tine-metal {
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.36);
+  }
+
+  .tine-slot.hand-left.active .tine-metal {
+    box-shadow: 0 0 0 2px #fde68a;
+  }
+
+  .tine-slot.hand-center.active .tine-metal {
+    box-shadow: 0 0 0 2px #fef08a;
+  }
+
+  .tine-slot.hand-right.active .tine-metal {
+    box-shadow: 0 0 0 2px #99f6e4;
+  }
+
+  .tine-slot.waiting .tine-metal {
+    box-shadow: 0 0 0 2.5px #ffffff;
+  }
+}
+
